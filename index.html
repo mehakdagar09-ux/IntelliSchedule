@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IntelliSchedule | Task Scheduler</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#172033;--muted:#68738a;--blue:#5267e8;--line:#e6e9f2;--green:#16865b;--red:#c84b55}
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(120deg,#293c9b,#6577f2);color:white;padding:28px max(20px,calc((100% - 1100px)/2))}
+header h1{margin:0 0 8px;font-size:28px}header p{margin:0;color:#e7eaff}
+main{max-width:1100px;margin:24px auto;padding:0 18px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.card,.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 4px 18px #17203308}
+.stat small{color:var(--muted)}.stat strong{display:block;font-size:27px;margin-top:8px}
+.layout{display:grid;grid-template-columns:350px 1fr;gap:16px}.panel h2{font-size:18px;margin:0 0 16px}
+label{display:block;font-size:13px;font-weight:bold;margin:12px 0 6px;color:#46516a}
+input,select{width:100%;padding:10px;border:1px solid #d8deeb;border-radius:8px;font-size:14px;background:white}
+button{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color:white;font-weight:bold;cursor:pointer}
+button:hover{filter:brightness(.95)}button.secondary{background:#edf0ff;color:#3446bd}button.danger{background:#fff0f0;color:var(--red)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.task{border:1px solid var(--line);border-radius:10px;padding:12px;margin:9px 0;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.task b{display:block;margin-bottom:5px}.meta{font-size:12px;color:var(--muted);line-height:1.6}.pill{font-size:11px;padding:4px 7px;border-radius:20px;background:#eef1ff;color:#4354c5}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:10px 7px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
+.result{padding:12px;border-radius:10px;background:#f5f7ff;margin-top:12px}.result h3{margin:0 0 8px;font-size:15px}
+.note{color:var(--muted);font-size:12px;line-height:1.5}.bar{height:9px;background:#e9ecf5;border-radius:20px;overflow:hidden}.bar span{display:block;height:100%;background:var(--blue)}
+.empty{color:var(--muted);font-size:14px;padding:20px;text-align:center}
+@media(max-width:800px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header><h1>IntelliSchedule</h1><p>Intelligent Task Scheduling and Resource Allocation</p></header>
+<main>
+<section class="stats">
+ <div class="card stat"><small>Total Tasks</small><strong id="total">0</strong></div>
+ <div class="card stat"><small>Greedy Selected</small><strong id="greedyCount">0</strong></div>
+ <div class="card stat"><small>DP Selected</small><strong id="dpCount">0</strong></div>
+ <div class="card stat"><small>Available Resources</small><strong id="resourceCount">2</strong></div>
+</section>
+<div class="layout">
+<section class="panel">
+<h2>Add a Task</h2>
+<form id="taskForm">
+<label for="taskName">Task Name</label><input id="taskName" required placeholder="e.g. Prepare presentation">
+<label for="start">Start Time (hour)</label><input id="start" type="number" min="0" max="23" value="9" required>
+<label for="finish">Finish Time (hour)</label><input id="finish" type="number" min="1" max="24" value="11" required>
+<label for="priority">Priority (1–10)</label><input id="priority" type="number" min="1" max="10" value="5" required>
+<label for="resource">Required Resource</label><select id="resource"><option value="Room A">Room A</option><option value="Room B">Room B</option></select>
+<div class="actions"><button type="submit">+ Add Task</button><button class="secondary" type="button" id="sample">Load Sample Tasks</button></div>
+</form>
+<p class="note">Time is entered in 24-hour format (for example, 9 means 9:00 AM and 14 means 2:00 PM). Tasks assigned to the same room cannot overlap.</p>
+</section>
+<section class="panel">
+<h2>Task List</h2><div id="taskList" class="empty">No tasks added yet. Add a task or load sample tasks.</div>
+<div class="actions"><button id="runGreedy">Run Greedy</button><button id="runDP">Run Dynamic Programming</button><button class="secondary" id="compare">Compare Both</button><button class="danger" id="reset">Reset All</button></div>
+<div id="results"></div>
+</section>
+</div>
+<section class="panel" style="margin-top:16px">
+<h2>Algorithm Comparison</h2><div id="comparison" class="empty">Run the algorithms to see the comparison.</div>
+</section>
+</main>
+<script>
+let tasks=[];
+const $=id=>document.getElementById(id);
+const fmt=t=>`${String(t.start).padStart(2,'0')}:00–${String(t.finish).padStart(2,'0')}:00`;
+function render(){
+ $('total').textContent=tasks.length;
+ $('taskList').className=tasks.length?'':'empty';
+ $('taskList').innerHTML=tasks.length?tasks.map(t=>`<div class="task"><div><b>${escapeHtml(t.name)}</b><div class="meta">${fmt(t)} · Priority ${t.priority} · ${t.resource}</div></div><button class="danger" onclick="removeTask(${t.id})">Delete</button></div>`).join(''):'No tasks added yet. Add a task or load sample tasks.';
+}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function removeTask(id){tasks=tasks.filter(t=>t.id!==id);render();}
+$('taskForm').addEventListener('submit',e=>{
+ e.preventDefault();
+ const task={id:Date.now(),name:$('taskName').value.trim(),start:+$('start').value,finish:+$('finish').value,priority:+$('priority').value,resource:$('resource').value};
+ if(task.finish<=task.start){alert('Finish time must be later than start time.');return;}
+ tasks.push(task);$('taskName').value='';render();
+});
+$('sample').onclick=()=>{
+ tasks=[
+ {id:1,name:'Prepare project report',start:9,finish:11,priority:8,resource:'Room A'},
+ {id:2,name:'Team meeting',start:10,finish:12,priority:6,resource:'Room A'},
+ {id:3,name:'Create presentation',start:11,finish:13,priority:9,resource:'Room A'},
+ {id:4,name:'Database practice',start:9,finish:10,priority:5,resource:'Room B'},
+ {id:5,name:'Design dashboard',start:10,finish:13,priority:10,resource:'Room B'},
+ {id:6,name:'Testing',start:13,finish:15,priority:7,resource:'Room A'},
+ {id:7,name:'Documentation',start:14,finish:16,priority:4,resource:'Room B'}
+ ];render();$('results').innerHTML='';$('comparison').textContent='Run the algorithms to see the comparison.';
+};
+function greedy(){
+ const chosen=[];
+ const resources=[...new Set(tasks.map(t=>t.resource))];
+ resources.forEach(r=>{
+  let last=-1;
+  tasks.filter(t=>t.resource===r).slice().sort((a,b)=>a.finish-b.finish||a.start-b.start).forEach(t=>{
+   if(t.start>=last){chosen.push(t);last=t.finish;}
+  });
+ });
+ return chosen.sort((a,b)=>a.start-b.start);
+}
+function weightedDP(){
+ const chosen=[];
+ const resources=[...new Set(tasks.map(t=>t.resource))];
+ resources.forEach(r=>{
+  const arr=tasks.filter(t=>t.resource===r).slice().sort((a,b)=>a.finish-b.finish);
+  const n=arr.length, dp=Array(n+1).fill(0), prev=Array(n).fill(0);
+  for(let i=0;i<n;i++){let j=i-1;while(j>=0&&arr[j].finish>arr[i].start)j--;prev[i]=j+1;}
+  for(let i=1;i<=n;i++)dp[i]=Math.max(dp[i-1],arr[i-1].priority+dp[prev[i-1]]);
+  let i=n;
+  while(i>0){if(arr[i-1].priority+dp[prev[i-1]]>dp[i-1]){chosen.push(arr[i-1]);i=prev[i-1];}else i--;}
+ });
+ return chosen.sort((a,b)=>a.start-b.start);
+}
+function showResult(title,list){
+ const score=list.reduce((s,t)=>s+t.priority,0);
+ return `<div class="result"><h3>${title}</h3><b>${list.length} tasks selected · Total priority: ${score}</b>${list.length?'<table><tr><th>Task</th><th>Time</th><th>Priority</th><th>Resource</th></tr>'+list.map(t=>`<tr><td>${escapeHtml(t.name)}</td><td>${fmt(t)}</td><td>${t.priority}</td><td>${t.resource}</td></tr>`).join('')+'</table>':'<p class="note">No compatible tasks selected.</p>'}</div>`;
+}
+function run(){
+ const g=greedy(),d=weightedDP();
+ $('greedyCount').textContent=g.length;$('dpCount').textContent=d.length;
+ $('resourceCount').textContent=new Set(tasks.map(t=>t.resource)).size||2;
+ $('results').innerHTML=showResult('Greedy Algorithm – selects compatible tasks by earliest finish time',g)+showResult('Dynamic Programming – maximizes total priority',d);
+ $('comparison').innerHTML=`<table><tr><th>Measure</th><th>Greedy</th><th>Dynamic Programming</th></tr><tr><td>Tasks selected</td><td>${g.length}</td><td>${d.length}</td></tr><tr><td>Total priority score</td><td>${g.reduce((s,t)=>s+t.priority,0)}</td><td>${d.reduce((s,t)=>s+t.priority,0)}</td></tr><tr><td>Approach</td><td>Earliest finish time</td><td>Maximum total priority</td></tr><tr><td>Time complexity</td><td>O(n log n) per resource</td><td>O(n²) per resource in this implementation</td></tr></table><p class="note">The algorithms are run separately for each resource. This demo assumes a task uses one resource and tasks using the same resource cannot overlap. The complexity shown describes the implemented sorting and predecessor-search approach.</p>`;
+}
+$('runGreedy').onclick=()=>{const g=greedy();$('greedyCount').textContent=g.length;$('results').innerHTML=showResult('Greedy Algorithm',g);};
+$('runDP').onclick=()=>{const d=weightedDP();$('dpCount').textContent=d.length;$('results').innerHTML=showResult('Dynamic Programming',d);};
+$('compare').onclick=run;
+$('reset').onclick=()=>{tasks=[];render();$('results').innerHTML='';$('comparison').textContent='Run the algorithms to see the comparison.';$('greedyCount').textContent='0';$('dpCount').textContent='0';$('resourceCount').textContent='2';};
+render();
+</script>
+</body></html>
